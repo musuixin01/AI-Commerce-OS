@@ -1,5 +1,13 @@
 # DATA_MODEL — 逻辑数据模型提案
 
+## P1 完整性审计发现（2026-11-13）
+
+`media_assets` / `generated_media_versions` 对**原件**记录 sha256 + byte_size，对**预览**仅记录 preview_size，尚无 preview_sha256。因此只读数据库审计可识别原件等长内容篡改，但无法单凭 DB 字段识别预览相同大小的内容损坏；备份/恢复阶段须计算并保留原件与预览两份指纹清单并逐项对比。若正式需要长期自校验预览，应另案评估追加数据库字段、历史记录回填与迁移安全；本轮未做生产 Schema 变更，也未做完整 pg_dump/pg_restore 备份恢复。
+
+## 已实施子集：单草稿活跃图片任务唯一门禁（007_agent_image_task_active_guard）
+
+`agent_tasks` 在 intent=`CATALOG_IMAGE_GENERATION` 且 state 属于 QUEUED/RUNNING/WAITING_RETRY/WAITING_CONFIRMATION/UNKNOWN 时，按 `(organization_id,workspace_id,catalog_task_id)` 局部唯一。草稿行排他锁配合已有幂等事务进行顺序判断；即使通过其他服务路径插入也会被 PostgreSQL 唯一索引拒绝（SQLSTATE 23505）。不限制 SUCCEEDED/FAILED/PARTIAL/CANCELLED 历史记录，允许用户在明确结束后产生新媒体版本。迁移前的重复行只读检查发现冲突则抛错并事务回滚，**不得自动改写或删除生产中的 UNKNOWN/活跃任务**；上线需先备份并人工对账。隔离迁移/重复写入/回滚测试已通过，正式业务库升级尚未执行。
+
 状态：开发逻辑模型 v1.0；字段列为最小业务字段，非最终 SQL。共同字段：id (UUID)、created_at、updated_at；可变业务实体加 version。时间 UTC 存储，UI 按用户时区显示。organization_id 为租户主隔离键，外键校验必须限制跨租户引用。
 
 | 实体 | 核心字段（示例） | 关系 | 访问边界 |

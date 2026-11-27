@@ -11,6 +11,7 @@
     "dev": "concurrently -k -n api,web \"npm run dev -w @commerce/api\" \"npm run dev -w @commerce/web\"",
     "build": "npm run build -w @commerce/api && npm run build -w @commerce/web",
     "typecheck": "tsc --noEmit -p services/api && tsc --noEmit -p apps/web",
+    "check:quick": "npm run typecheck",
     "test": "tsx scripts/test-runner.ts unit",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
@@ -19,6 +20,13 @@
     "desktop:build": "node scripts/build-desktop.mjs",
     "local:setup": "node scripts/local-setup.mjs",
     "test:e2e": "tsx scripts/test-runner.ts e2e",
+    "test:embedded": "node scripts/test-embedded-postgres.mjs unit",
+    "test:e2e:embedded": "node scripts/test-embedded-postgres.mjs e2e",
+    "test:restore:embedded": "node scripts/test-embedded-restore.mjs",
+    "test:restore:logical": "node scripts/test-embedded-restore.mjs --logical",
+    "test:pg-client:verify": "node scripts/pg-test-client-setup.mjs",
+    "test:ui": "playwright test -c playwright.ui.config.ts",
+    "media:verify": "tsx scripts/media-verify.ts",
     "format:check": "prettier --check apps/web/src services/api/src packages/contracts/src tests"
   },
   "devDependencies": {

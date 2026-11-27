@@ -8,6 +8,8 @@
 
 2026-10-03增量（ADR-013/E1-01a + ADR-014/E1-01b + ADR-015/E2-01a）：商品原图上传、人工制作草稿、AgentTask/attempt/Artifact 运行时均已验收；视觉字段 Provider/Worker 现在可在模型配置存在时读取固定版本私有实拍图并生成待人工确认的 FIELD_DRAFT，UI 不会自动覆盖价格/SKU或发布。测试使用 Fake Provider，真实模型质量与实际费用尚未验收。图片生成/编辑和版本化生成媒体仍属于 E2-01b。原件存本机私有目录，最多8张/任务、10MiB/张；备份与恢复需配套数据库，见 RUNBOOK_LOCAL。
 
+2026-11-13 增量（ADR-017/E2-01b 内部预览）：版本化生成媒体表与私有图像文件、OpenAI 图像编辑 Provider、主图/详情图 Artifact、受租户保护的 WebP 预览及人工确认均已有实现并经 Fixture 后端测试。运行依赖 OPENAI_API_KEY 与 AI_IMAGE_MODEL；没有配置不领取任务。两次顺序调用后的 429/5xx 等不确定结果进入 UNKNOWN、保留预算、禁止无对账自动重放。真实模型保真质量、供应商实际费用、人工生产验收、备份恢复和正式店铺发布仍未验证。前一段历史描述是当时的 E2-01a 状态，不代表当前图片实现缺失。
+
 2026-10-03 E1-01b 实施基线（ADR-014/005_agent_tasks）：新增固定 catalog input 版本的 AgentTask、attempt 与不可变 Artifact，含租约、任务级预算预留/结算、已知失败重试和 UNKNOWN 对账契约。浏览器 API 仅创建/读取任务，内部 Worker 生命周期不对 MCP 开放。此层本身不调用真实模型；E2-01 才接真实图像/字段生成 Provider 与成果确认。
 
 基础设施实际端口：PostgreSQL 55439、Redis 56380；先前端口被本机其他项目占用。Docker 只操作 ai-commerce-os 项目容器和卷。Compose 为默认；备用 embedded-postgres 停用，不与 Compose 同时启动。

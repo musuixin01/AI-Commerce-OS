@@ -176,12 +176,31 @@ export class AgentTasks {
       key,
       { inputVersion, body },
       async (c, trace) => {
+        // All image-task creation keys must serialize on the same catalog row;
+        // the idempotency lock in CatalogService.write only covers one key.
         const parent = await c.query(
-          "SELECT * FROM catalog_tasks WHERE organization_id=$1 AND workspace_id=$2 AND id=$3 FOR SHARE",
+          "SELECT * FROM catalog_tasks WHERE organization_id=$1 AND workspace_id=$2 AND id=$3" +
+            (body.intent === "CATALOG_IMAGE_GENERATION"
+              ? " FOR UPDATE"
+              : " FOR SHARE"),
           [actor.organization_id, actor.workspace_id, catalogTaskId],
         );
         if (!parent.rowCount) fail(404, "NOT_FOUND", "制作草稿不存在");
         match(inputVersion, parent.rows[0].version);
+        if (body.intent === "CATALOG_IMAGE_GENERATION") {
+          const active = await c.query(
+            "SELECT 1 FROM agent_tasks WHERE organization_id=$1 AND workspace_id=$2 " +
+              "AND catalog_task_id=$3 AND intent='CATALOG_IMAGE_GENERATION' " +
+              "AND state IN ('QUEUED','RUNNING','WAITING_RETRY','WAITING_CONFIRMATION','UNKNOWN') LIMIT 1",
+            [actor.organization_id, actor.workspace_id, catalogTaskId],
+          );
+          if (active.rowCount)
+            fail(
+              409,
+              "IMAGE_TASK_ALREADY_ACTIVE",
+              "当前制作草稿已有执行中或待对账的图片任务",
+            );
+        }
         const snapshot = await c.query(
           "SELECT fields,asset_ids FROM catalog_task_versions WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3 AND version=$4",
           [
@@ -219,15 +238,22 @@ export class AgentTasks {
             body.max_attempts,
           ],
         );
-        await catalog.audit(c, actor, "agent-task.created", created.rows[0].id, trace, {
-          catalog_task_id: catalogTaskId,
-          input_version: parent.rows[0].version,
-          input_digest: inputDigest,
-          plan_version: planVersion,
-          budget_currency: body.budget.currency,
-          budget_amount_micros: body.budget.max_amount_micros,
-          max_attempts: body.max_attempts,
-        });
+        await catalog.audit(
+          c,
+          actor,
+          "agent-task.created",
+          created.rows[0].id,
+          trace,
+          {
+            catalog_task_id: catalogTaskId,
+            input_version: parent.rows[0].version,
+            input_digest: inputDigest,
+            plan_version: planVersion,
+            budget_currency: body.budget.currency,
+            budget_amount_micros: body.budget.max_amount_micros,
+            max_attempts: body.max_attempts,
+          },
+        );
         return this.view(c, created.rows[0]);
       },
     );
@@ -275,7 +301,8 @@ export class AgentTasks {
         if (!crossedExternalBoundary) {
           const mayRetry =
             task.attempt_count < task.max_attempts &&
-            Number(task.spent_amount_micros) < Number(task.budget_amount_micros);
+            Number(task.spent_amount_micros) <
+              Number(task.budget_amount_micros);
           const nextState = mayRetry ? "WAITING_RETRY" : "FAILED";
           await c.query(
             "UPDATE agent_task_attempts SET state='FAILED',error_code='LEASE_EXPIRED_BEFORE_EXTERNAL',retryable=$5,finished_at=now() WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3 AND attempt_no=$4",
@@ -324,7 +351,11 @@ export class AgentTasks {
   async claimNext(workerId: string, leaseSeconds = 60, intent?: string) {
     if (!workerId.trim() || workerId.length > 120)
       fail(400, "INVALID_WORKER", "Worker 标识无效");
-    if (!Number.isInteger(leaseSeconds) || leaseSeconds < 10 || leaseSeconds > 300)
+    if (
+      !Number.isInteger(leaseSeconds) ||
+      leaseSeconds < 10 ||
+      leaseSeconds > 300
+    )
       fail(400, "INVALID_LEASE", "租约必须为10到300秒");
     await this.recoverExpiredLeases();
     return transaction(async (c) => {
@@ -513,8 +544,9 @@ export class AgentTasks {
         next_state: nextState,
         cost_amount_micros: body.cost_amount_micros,
       });
-      const current = (await c.query("SELECT * FROM agent_tasks WHERE id=$1", [task.id]))
-        .rows[0];
+      const current = (
+        await c.query("SELECT * FROM agent_tasks WHERE id=$1", [task.id])
+      ).rows[0];
       return this.view(c, current);
     });
   }
@@ -604,8 +636,9 @@ export class AgentTasks {
         artifact_count: body.artifacts.length,
         cost_amount_micros: body.cost_amount_micros,
       });
-      const current = (await c.query("SELECT * FROM agent_tasks WHERE id=$1", [task.id]))
-        .rows[0];
+      const current = (
+        await c.query("SELECT * FROM agent_tasks WHERE id=$1", [task.id])
+      ).rows[0];
       return this.view(c, current);
     });
   }
@@ -636,8 +669,9 @@ export class AgentTasks {
         model: body.model,
         provider_operation_ref: body.provider_operation_ref || null,
       });
-      const current = (await c.query("SELECT * FROM agent_tasks WHERE id=$1", [task.id]))
-        .rows[0];
+      const current = (
+        await c.query("SELECT * FROM agent_tasks WHERE id=$1", [task.id])
+      ).rows[0];
       return this.view(c, current);
     });
   }
@@ -662,9 +696,10 @@ export class AgentTasks {
         },
   ) {
     return transaction(async (c) => {
-      const selected = await c.query("SELECT * FROM agent_tasks WHERE id=$1 FOR UPDATE", [
-        uuid(id),
-      ]);
+      const selected = await c.query(
+        "SELECT * FROM agent_tasks WHERE id=$1 FOR UPDATE",
+        [uuid(id)],
+      );
       if (!selected.rowCount) fail(404, "NOT_FOUND", "AI 制作任务不存在");
       const task = selected.rows[0] as RunningTask;
       if ((task as any).state !== "UNKNOWN")
@@ -673,7 +708,8 @@ export class AgentTasks {
         "SELECT * FROM agent_task_attempts WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3 AND attempt_no=$4 AND state='UNKNOWN' FOR UPDATE",
         [task.organization_id, task.workspace_id, task.id, task.attempt_count],
       );
-      if (!attempt.rowCount) fail(409, "UNKNOWN_ATTEMPT_MISSING", "UNKNOWN 执行记录不存在");
+      if (!attempt.rowCount)
+        fail(409, "UNKNOWN_ATTEMPT_MISSING", "UNKNOWN 执行记录不存在");
       if (outcome.state === "FAILED") {
         const failure = agentReconcileFailureInput.parse({
           error_code: outcome.error_code,
@@ -738,8 +774,9 @@ export class AgentTasks {
         attempt_no: task.attempt_count,
         outcome: outcome.state,
       });
-      const current = (await c.query("SELECT * FROM agent_tasks WHERE id=$1", [task.id]))
-        .rows[0];
+      const current = (
+        await c.query("SELECT * FROM agent_tasks WHERE id=$1", [task.id])
+      ).rows[0];
       return this.view(c, current);
     });
   }

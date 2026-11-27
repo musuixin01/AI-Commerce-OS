@@ -18,6 +18,7 @@ async function main() {
       "004_catalog_materials",
       "005_agent_tasks",
       "006_generated_media",
+      "007_agent_image_task_active_guard",
     ]) {
       if (
         !(

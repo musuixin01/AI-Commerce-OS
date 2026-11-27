@@ -96,6 +96,6 @@ test("save materials, restore after reload, update and remove without generation
   await expect(page.getByRole("status")).toContainText("素材与进度已保存");
   expect(await page.getByLabel("恢复制作草稿").inputValue()).not.toBe(id);
   await expect(
-    page.getByRole("button", { name: "AI 图片生成待接入" }),
+    page.getByRole("button", { name: "图片生成模型未配置" }),
   ).toBeDisabled();
 });

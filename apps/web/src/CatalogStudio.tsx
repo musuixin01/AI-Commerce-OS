@@ -135,13 +135,19 @@ export default function CatalogStudio({
     if (!draft?.id) return;
     void api<AgentTask[]>("/catalog-tasks/" + draft.id + "/agent-tasks")
       .then(async (items) => {
-        const field = items.find((item) => item.intent === "CATALOG_GENERATION");
+        const field = items.find(
+          (item) => item.intent === "CATALOG_GENERATION",
+        );
         const image = items.find(
           (item) => item.intent === "CATALOG_IMAGE_GENERATION",
         );
         const [fieldDetail, imageDetail] = await Promise.all([
-          field ? api<AgentTask>("/agent-tasks/" + field.id) : Promise.resolve(null),
-          image ? api<AgentTask>("/agent-tasks/" + image.id) : Promise.resolve(null),
+          field
+            ? api<AgentTask>("/agent-tasks/" + field.id)
+            : Promise.resolve(null),
+          image
+            ? api<AgentTask>("/agent-tasks/" + image.id)
+            : Promise.resolve(null),
         ]);
         setAgentTask(fieldDetail);
         setImageTask(imageDetail);
@@ -149,7 +155,10 @@ export default function CatalogStudio({
       .catch(() => {});
   }, [draft?.id]);
   useEffect(() => {
-    if (!agentTask || !["QUEUED", "RUNNING", "WAITING_RETRY"].includes(agentTask.state))
+    if (
+      !agentTask ||
+      !["QUEUED", "RUNNING", "WAITING_RETRY"].includes(agentTask.state)
+    )
       return;
     let cancelled = false;
     const timer = window.setInterval(() => {
@@ -168,7 +177,10 @@ export default function CatalogStudio({
     };
   }, [agentTask?.id, agentTask?.state]);
   useEffect(() => {
-    if (!imageTask || !["QUEUED", "RUNNING", "WAITING_RETRY"].includes(imageTask.state))
+    if (
+      !imageTask ||
+      !["QUEUED", "RUNNING", "WAITING_RETRY"].includes(imageTask.state)
+    )
       return;
     let cancelled = false;
     const timer = window.setInterval(() => {
@@ -377,7 +389,9 @@ export default function CatalogStudio({
       return;
     }
     if (capabilities?.catalog_generation?.field_draft !== "available") {
-      setError("商品字段 AI 尚未配置。请在 API 环境配置 OPENAI_API_KEY 与 AI_MODEL。");
+      setError(
+        "商品字段 AI 尚未配置。请在 API 环境配置 OPENAI_API_KEY 与 AI_MODEL。",
+      );
       return;
     }
     setGenerating(true);
@@ -397,7 +411,9 @@ export default function CatalogStudio({
         },
       );
       setAgentTask(next);
-      setNotice("AI 任务已建立，正在读取固定版本原图与资料。刷新后也可恢复任务状态。");
+      setNotice(
+        "AI 任务已建立，正在读取固定版本原图与资料。刷新后也可恢复任务状态。",
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -407,7 +423,8 @@ export default function CatalogStudio({
   const fieldArtifact = [...(agentTask?.artifacts || [])]
     .reverse()
     .find((artifact) => artifact.kind === "FIELD_DRAFT");
-  const generatedFields = (fieldArtifact?.content?.fields || {}) as Partial<Fields>;
+  const generatedFields = (fieldArtifact?.content?.fields ||
+    {}) as Partial<Fields>;
   function applyGeneratedFields() {
     const currentFields = readFields();
     fillFields({
@@ -417,7 +434,9 @@ export default function CatalogStudio({
       description: generatedFields.description || currentFields.description,
     });
     setDirty(true);
-    setNotice("AI 建议已填入标题、分类和说明；价格、SKU、适配等仍保持人工数据，请核对后保存。");
+    setNotice(
+      "AI 建议已填入标题、分类和说明；价格、SKU、适配等仍保持人工数据，请核对后保存。",
+    );
   }
   async function generateImages() {
     if (locked.current || imageGenerating) return;
@@ -430,7 +449,9 @@ export default function CatalogStudio({
       return;
     }
     if (capabilities?.catalog_generation?.image_generation !== "available") {
-      setError("图片生成 AI 尚未配置。请在 API 环境配置 OPENAI_API_KEY 与 AI_IMAGE_MODEL。");
+      setError(
+        "图片生成 AI 尚未配置。请在 API 环境配置 OPENAI_API_KEY 与 AI_IMAGE_MODEL。",
+      );
       return;
     }
     setImageGenerating(true);
@@ -450,7 +471,9 @@ export default function CatalogStudio({
         },
       );
       setImageTask(next);
-      setNotice("图片生成任务已建立，正在按固定原图版本制作主图与详情图。刷新后可恢复状态。");
+      setNotice(
+        "图片生成任务已建立，正在按固定原图版本制作主图与详情图。刷新后可恢复状态。",
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -623,7 +646,8 @@ export default function CatalogStudio({
             </span>
           </header>
           <p className="catalog-help">
-            AI 只根据已保存原图与人工资料生成待确认建议；价格、SKU、适配与无证据参数不会自动猜测。
+            AI
+            只根据已保存原图与人工资料生成待确认建议；价格、SKU、适配与无证据参数不会自动猜测。
           </p>
           <div className="field-generation-panel">
             <div>
@@ -646,7 +670,9 @@ export default function CatalogStudio({
                 capabilities?.catalog_generation?.field_draft !== "available" ||
                 Boolean(
                   agentTask &&
-                    ["QUEUED", "RUNNING", "WAITING_RETRY"].includes(agentTask.state),
+                  ["QUEUED", "RUNNING", "WAITING_RETRY"].includes(
+                    agentTask.state,
+                  ),
                 )
               }
               onClick={() => void generateFields()}
@@ -654,7 +680,9 @@ export default function CatalogStudio({
               {generating
                 ? "正在建立任务…"
                 : agentTask &&
-                    ["QUEUED", "RUNNING", "WAITING_RETRY"].includes(agentTask.state)
+                    ["QUEUED", "RUNNING", "WAITING_RETRY"].includes(
+                      agentTask.state,
+                    )
                   ? "AI 正在整理资料"
                   : "AI 生成商品资料"}
             </button>
@@ -663,9 +691,13 @@ export default function CatalogStudio({
             ) : !draft.assets.length ? (
               <small>至少需要 1 张已保存实拍原图。</small>
             ) : agentTask?.state === "UNKNOWN" ? (
-              <small>外部结果未确认，系统不会自动重复调用；需先完成对账。</small>
+              <small>
+                外部结果未确认，系统不会自动重复调用；需先完成对账。
+              </small>
             ) : agentTask?.state === "FAILED" ? (
-              <small>任务失败：{agentTask.last_error_code || "请查看任务记录"}</small>
+              <small>
+                任务失败：{agentTask.last_error_code || "请查看任务记录"}
+              </small>
             ) : (
               <small>生成结果不会自动覆盖草稿，也不会触发商品发布。</small>
             )}
@@ -851,7 +883,7 @@ export default function CatalogStudio({
                 />
                 <span className="canvas-label">
                   {preview === "main" ? "商品主图" : "详情图片"} · v
-                  {generatedArtifact.content.media_version} · {" "}
+                  {generatedArtifact.content.media_version} ·{" "}
                   {generatedArtifact.content.review_state === "CONFIRMED"
                     ? "已确认"
                     : "待确认"}
@@ -866,7 +898,8 @@ export default function CatalogStudio({
                     type="button"
                     className="secondary"
                     disabled={
-                      saving || generatedArtifact.content.review_state === "CONFIRMED"
+                      saving ||
+                      generatedArtifact.content.review_state === "CONFIRMED"
                     }
                     onClick={() => void confirmGenerated(generatedArtifact)}
                   >
@@ -895,7 +928,8 @@ export default function CatalogStudio({
                 <p>
                   {preview === "original"
                     ? "上传后可切换查看每一张实拍图。"
-                    : capabilities?.catalog_generation?.image_generation === "available"
+                    : capabilities?.catalog_generation?.image_generation ===
+                        "available"
                       ? "尚未生成该图片类型，可在下方启动 AI 图片任务。"
                       : "图片生成模型尚未配置。"}
                 </p>
@@ -959,22 +993,30 @@ export default function CatalogStudio({
                 !draft ||
                 dirty ||
                 !draft.assets.length ||
-                capabilities?.catalog_generation?.image_generation !== "available" ||
+                capabilities?.catalog_generation?.image_generation !==
+                  "available" ||
                 Boolean(
                   imageTask &&
-                    ["QUEUED", "RUNNING", "WAITING_RETRY"].includes(imageTask.state),
+                  ["QUEUED", "RUNNING", "WAITING_RETRY", "UNKNOWN"].includes(
+                    imageTask.state,
+                  ),
                 )
               }
               onClick={() => void generateImages()}
             >
               {imageGenerating
                 ? "正在建立图片任务…"
-                : imageTask &&
-                    ["QUEUED", "RUNNING", "WAITING_RETRY"].includes(imageTask.state)
-                  ? "AI 正在生成图片"
-                  : capabilities?.catalog_generation?.image_generation === "available"
-                    ? "AI 生成主图与详情图"
-                    : "图片生成模型未配置"}
+                : imageTask?.state === "UNKNOWN"
+                  ? "图片任务待对账，暂不可再次生成"
+                  : imageTask &&
+                      ["QUEUED", "RUNNING", "WAITING_RETRY"].includes(
+                        imageTask.state,
+                      )
+                    ? "AI 正在生成图片"
+                    : capabilities?.catalog_generation?.image_generation ===
+                        "available"
+                      ? "AI 生成主图与详情图"
+                      : "图片生成模型未配置"}
             </button>
             <p>
               {imageTask?.state === "UNKNOWN"

@@ -1,5 +1,130 @@
 # TASKS — 开发顺序与验收
 
+**工程流程调整（2026-11-16，已验收）**：`npm run check:quick` 仅复用 Web/API TypeScript 无输出检查，实际执行 PASS。此项不修改 P1 产品研发指针；业务安全、数据库恢复、真实平台接入及发布仍按下述任务门禁逐项验收。
+
+## 2026-11-14 夜：P1 v3 逻辑备份联签（内部代码和恢复演练已完成）
+
+**本轮已交付：** 独立 v3 检查点实现与 5项离线测试、`media:verify` v3 fail-closed 参数校验、真实 `PGDMP`→新测试库 `pg_restore` + 媒体签名/UNKNOWN+租户断言以及真实备份篡改、有效旧备份、缺参数负例。**实际通过：** 全隔离 PostgreSQL 后端 **64/64**、Chromium E2E **11/11**、签名相关 18/18 与实际逻辑恢复脚本。复用已有 D盘 Postgres 17.10 / 17.12 CLI，无新缓存/真实业务调用。
+
+**下一工作指针：** 先设计并实证可靠的数据库与媒体同一切点/最小停写协议或统一快照；备份来源与恢复目标证明（优先新独立 PG 实例）、可防回滚的独立策略存储与密钥治理，配套恢复前不可变暂存、事务性恢复与失败回滚。生产部署和收费图片模型需专项授权。v3 验签成功不等于上述范围完成。
+
+
+
+## 2026-11-14 晚：P1 真实逻辑备份与独立数据库恢复（隔离演练完成）
+
+**完成：** 从官方 EDB 经 SHA-256 验证的 PostgreSQL 17.12 Windows CLI 提取本地 `pg_dump`/`pg_restore`，无需安装器/Docker；`npm run test:restore:logical` 两次通过。在隔离 PostgreSQL 17.10 内使用 `-Fc` 产生真 `PGDMP`，恢复到另一个随机新建 `commerce_test_*` 库，并比较完整 public 表集合/行数、UNKNOWN task+attempt 余额、租户和 media-assets 双文件指纹。故意篡改 dump 后校验哈希拒绝；结束只删除本轮临时库、备份及演练文件。物理冷备测试保持原入口不受影响。
+
+**后续门槛（尚未完成）：** 逻辑 dump 的结构化可验证签名与备份身份/恢复版本绑定（不可偷改 v2 冷态 schema）；真实源库与媒体跨写入时点一致性、外部密钥及单调高水位、跨机器独立实例恢复、带授权的在线备份流程和运行恢复指标。真实模型图像保真/计费仍须先明确小额授权，禁止自动处理 UNKNOWN。正式生产数据库、用户照片和 C盘均不操作。
+
+
+
+## 2026-11-14：P1 物理数据库冷备与媒体清单 v2 联合签名（本轮完成）
+
+**已做且测试：** `scripts/database-backup-fingerprint.ts` 建立冷 PGDATA 完整字节清单摘要，`scripts/database-bound-checkpoint.ts` 新版 Ed25519 检查点绑定 DB 备份指纹与原图/预览媒体指纹。`media:verify` 可选择 v2 严格验证；独立公钥和策略仍必须从备份包外受信通道核实，v1 旧模式不宣称数据库认证。新增 v2 离线 4/4，现有隔离 PG 后端 **59/59**、冷态恢复含 DB 备份等长篡改/旧有效签名拒绝、Chromium E2E **11/11** 全部通过。只读流程，不生成生产签名密钥或操作真实数据库。
+
+**下一个不能绕开的 P1 门槛：** 验证独立合法 `pg_dump` + `pg_restore` 创建的逻辑备份、真实内容摘要、恢复后的业务表和媒体源快照一致性；确认工具许可证/来源/成本和 D 盘资源，避免 C盘或全局系统改动。之后仍需外部可信公钥治理及防回滚高水位持久化/原子推进、在线一致性/跨机恢复及经明确额度授权的图片模型结构保真/供应商账单。冷 PGDATA 目录指纹校验不等于这些任务完成。
+
+
+## 2026-11-14：E2E 使用构建后的 Web 预览服务（稳定性改进）
+
+**已实施：** D盘项目隔离 `npm run test:e2e:embedded -- --workers=1` 默认设置 `COMMERCE_E2E_COMPILED_API=1`、`COMMERCE_E2E_BUILT_WEB=1`。`scripts/test-runner.ts` 每次运行浏览器测试之前重新编译现有 API 和**当前 Web 源码**（构建子进程明确 `NODE_ENV=production`），重用 `apps/web/dist` 而非新建缓存目录。Playwright `webServer` 使用 `vite preview --strictPort --host 127.0.0.1 --port 5174`，`apps/web/vite.config.ts` 让 preview 使用与 dev 相同的仅本地 `/api` 代理。日常 `npm run dev` 及常规未设置 `COMMERCE_E2E_BUILT_WEB` 的调试测试仍使用原开发服务器模式，未改变业务路由、权限或断言。
+
+**实测：** 改造后完整真实隔离 PostgreSQL + Chromium **11/11 通过（两次连续独立执行，各自重新建库/迁移/seed/清理）**；单独 `npm run typecheck` 通过，第二次 Web 生产构建包约 **298.54 kB JS / 56.16 kB CSS**。第一次编译继承 `NODE_ENV=test` 形成约606.85kB的非生产规格 JS，已限定构建子进程环境为 `production` 并用第二次全通过复验。Playwright 不含任何测试重试/跳过，仍使用单 Worker 并真实断言。
+
+**剩余风险：** 过去使用 Vite dev 服务时曾有 `Failed to fetch` 和 5174 端口拒绝连接，曾经复跑通过；本轮的构建预览方案减少 HMR/转译开销，但尚无证据证明旧故障的唯一根因，长期稳定性仍需观察。不会以改端口/自动重试掩盖未来失败。所有真实店铺/供应商模型调用依旧关闭；P1 生产备份与实际费用验收尚未完成。
+
+
+## 2026-11-14：P1 备份检查点与独立高水位防回滚（隔离环境通过）
+
+本轮完整回归结论（2026-11-14）：`npm run test:embedded` 在 D盘真实隔离 PostgreSQL **55/55 通过**；`npm run test:restore:embedded` 冷态恢复 + 新检查点版本门禁通过；`npm run typecheck`、`npm run build` 和 Prettier / `git diff --check` 通过。Chromium E2E 本轮首次 **4/11通过，余7失败**：第5项客服知识建议出现 `Failed to fetch`、后续前端服务端口5174拒绝连接，原因**尚未最终定位**；随后该知识用例在新隔离库**单项1/1通过**，再重跑完整 Chromium E2E **11/11通过**，独立数据库/媒体均自动清理。保留失败记录，不能抹去首次不稳定性或宣布已修根因。未修改业务 UI/API 来绕开断言。
+
+
+本轮新增 `scripts/backup-recovery-checkpoint.ts`、`tests/backup-recovery-checkpoint.test.ts`：独立 Ed25519 域分离检查点签名绑定 `scope_id`、`backup_id`、字符串 `generation` 和**现有媒体清单内容的 SHA-256**。只有调用方从备份包**外部可信来源**给出 `minimum_generation`（可选 `expected_backup_id`）时，才能拒绝内容完好、签名合法却已过期的旧备份。外部基线/公钥不能在待恢复的同一可变备份目录中自我声明可信。
+
+`media:verify` 在既有可选的已签名媒体清单模式外，增加更严格的 `--recovery-checkpoint`、`--checkpoint-signature`、`--trusted-recovery-policy` 三参数成组门禁；缺一个即失败。旧签名模式保留兼容，但输出不声称具有防回滚保证。**已通过：** 5项独立检查点负例、既有清单签名回归、D盘实际隔离 PostgreSQL 冷态恢复中“当前版本通过、旧版本虽有合法签名仍失败”的 CLI 联调。测试仅使用进程内临时 Ed25519 私钥，不产生任何正式签名密钥。
+
+**仍不等于生产备份：** 高水位的独立持久化/原子更新/轮换与撤销尚未做，故本项目不会自动提升 `minimum_generation`；检查点当前只绑定媒体清单，不绑定真正 PostgreSQL 逻辑备份物理字节或一致性切点，不能证明数据库与图片同一快照。下一门槛：pg_dump/pg_restore 独立恢复、DB 备份内容摘要入签名上下文、备份控制面的外部信任与密钥治理、真实图片模型小额质量/实际发票。C盘由用户负责，保留所有未提交工作区。
+
+
+## 2026-11-14：P1 签名备份清单可信性校验（内部机制完成）
+
+**完成：** `scripts/media-manifest-signature.ts` 的 Ed25519 域分离签名/验签纯函数、严格 JSON 侧车解析及拒绝算法降级；`media:verify` 恢复模式升级为需要 `--trusted-manifest`、`--manifest-signature`、`--trusted-public-key` 三者同时存在。旧无签名恢复校验不再误报“可信”。新增签名用例4项，真实隔离 PostgreSQL 总回归 **50/50 通过**，冷态物理恢复演练及 CLI 缺签名/替换签名/预览数据篡改负例通过。ADR-018（Proposed）、RUNBOOK_LOCAL、MEDIA_BACKUP_RECOVERY 已记录迁移差异及限制。
+
+**后续（尚未完成）：** 外部可信公钥固定、生产私钥托管/轮换/吊销与独立签发作业；防旧有效清单重放的备份序列/快照锚点；真正 PostgreSQL `pg_dump`/`pg_restore` 全库逻辑恢复及在线一致性备份；真实模型图像保真、供应商发票和 `UNKNOWN` 人工对账。**上述任一未通过前，不得宣称生产备份/实际计费验收。**
+
+
+## 2026-11-14：P1 隔离数据库与冷态恢复演练验收完成（仍非生产备份）
+
+**本次完成：** 复用项目已安装 PostgreSQL 17.10 Windows 二进制，新增 `scripts/test-embedded-postgres.mjs` 和 `scripts/test-embedded-restore.mjs` 的 Docker-free 测试入口；后端 **46/46**、Chromium E2E **11/11**，以及独立 PostgreSQL+真实图像 Fixture 的**冷态物理复制恢复**全部实际通过（见 VALIDATION）。测试独立数据库/媒体目录已清理，保留约59MiB可复用隔离 PG 目录。C 盘不由本任务处理。与先前“等待隔离数据库”的章节相比，本节为最新验收状态。
+
+**后续 P1 P2 门槛：** 需要带合法授权的独立环境补真正 `pg_dump`/`pg_restore` 全库恢复、在线或停写一致性快照/加密及可信清单签名、跨机器与权限验收；还需在**明确最小付费额度**后进行真实图片 Provider 结构保真、两次图像编辑供应商账单和 UNKNOWN 证据核对。当前未开发线上备份功能、未执行生产迁移/发布，禁止自动清账或重发 UNKNOWN 请求。OS-01 Medusa 保持隔离研究，不擅改主架构。
+
+
+## 2026-11-14：P1 数据库集成验收就绪（等待隔离 DB）
+
+**本轮已完成：** 在 `tests/catalog-image-worker.test.ts` 加入真实 PostgreSQL `inspectScopedImageTasks` 的租户/工作区隔离、UNKNOWN 内部预算预留和 attempt 凭据存在性、有界扫描 `partial_scan`、无业务状态修改及输出脱敏回归；与此前已编写的 `GeneratedMediaService.persist` 原图/生成图完整性恢复负例一同纳入标准 `npm test`。静态类型检查通过、离线 10/10 通过。**本轮尚未运行含这两项的数据库 suite**：Docker Engine 不在线、PostgreSQL 不可达，无需为跑测试重新配置或操作用户的 C 盘。
+
+**下一执行门槛：** 在已授权且稳定的**隔离**环境运行项目现有 `npm test`（`scripts/test-runner.ts` 只创建并清理新命名 `commerce_test_*` 库）并排查集成断言；再验证 `pg_dump` + `pg_restore` 到另一个独立恢复库，必须在已有可靠停写/快照和独立可信媒体清单条件下进行。真实模型、供应商账单、商用平台和正式数据仍不能被此测试替代；不得自动解除 UNKNOWN。
+
+
+## 2026-11-13 夜：P1 有界只读对账快照
+
+**已新增：** `inspectScopedImageTasks(pool, scope)` 限定组织+工作区 UUID 和不超过500任务，使用 REPEATABLE READ READ ONLY 快照，分别查询图片任务及其 attempt；不返回请求密钥/供应商引用，仅返回已检数量、异常类别与是否超过扫描上限。模拟数据库回归覆盖参数化 SQL、租户范围、超限、事务回滚与客户端释放；结合 P1 原纯函数与媒体离线共 **10/10 通过**。仍未使用真实数据库验证该 SQL，无对外接口/对账写权限。
+
+**下阶段优先：** 在只对隔离 `commerce_test_*` 测试库操作的前提下补真正 PostgreSQL 查询/组织工作区隔离/UNKNOWN 余额一致性回归，再规划经授权管理工具与供应商凭据人工核对。不得把内部微单位预留当实际成本，或自动解除 UNKNOWN；C 盘由用户自行处理，不由本任务查改。
+
+
+## 2026-11-13 夜：P1 UNKNOWN/图片费用预检纯函数（阶段完成）
+
+**已实现：** `scripts/image-reconciliation-preflight.ts` 只接收已授权的任务和 attempt 状态快照，做 bigint 微单位精度、预算超额、内部已结算成本合计、执行记录序号、UNKNOWN 最后执行记录/Provider-Model/request key/预留存在性检查，输出无任务与凭据标识的异常摘要。**不读取/修改数据库，不发起模型调用、不自动重试、不对账结案；任何 UNKNOWN 仍须供应商证据与人工审批。** `tests/image-reconciliation-preflight.test.ts` 4/4 与现有离线媒体 3/3，合计7/7通过；完整生产账单/费用不因本次预检而得到认证。
+
+**下一 P1 门槛：** 在独立隔离 PostgreSQL 中验证媒体/费用查询的真实字段、事务快照和租户范围，给管理人员设计需授权的**只读**对账队列视图（对敏感 request_key 只暴露是否存在），随后建立供应商实际账单和操作引用核对流程；不增加向普通 Web/MCP 暴露全租户/供应商凭据的接口。先完成备份与媒体联合恢复演练，再进入获批的小额真实图片质量/费用实验。用户负责 C 盘，本任务不触碰。
+
+
+## 2026-11-13 晚：P1 恢复清单与校验入口
+
+本地已新增 `scripts/media-manifest.ts` 可复用清单契约和只读 CLI `--trusted-manifest` / `--media-root` 支持，明确对象键为敏感信息、必须由备份系统独立验证清单来源，不能自认证。离线文件校验与清单负例 **3/3 通过**，无 Docker/模型/真实业务写入；数据库联合媒体恢复用例增加清单比对，**仍待隔离 PostgreSQL 实际执行**。下一 P1 门槛仍为受控数据库和媒体一致快照、全库 pg_dump/pg_restore 到独立实例、人工验收后再开放真实模型小额质量/费用实验。用户自行处理 C 盘，不由本项目任务清理或迁移系统数据。
+
+
+## 2026-11-13：P1 只读媒体完整性与恢复预检
+
+**已完成（非生产验收）：** 新增 `scripts/media-integrity.ts` / `scripts/media-verify.ts` 与 `npm run media:verify -- --read-only`；对真实媒体原件哈希/大小、预览大小/计算哈希、对象键/符号链接/缺失和扫描上限进行安全检查。新增不依赖 Docker 的 Fixture 恢复演练 **1/1 通过**，模拟等长篡改、预览等长损坏需双哈希清单对比、缺失及错误键。完整执行规程见 `docs/MEDIA_BACKUP_RECOVERY.md`；P0 的隔离后端34/34、浏览器11/11是上一轮已有通过证据，不是本轮重测。
+
+**待完成 P1 验收：** 当 C 盘可用空间及 Docker 稳定后，运行新增 `tests/catalog-image-worker.test.ts` 中实际 PostgreSQL+生成媒体恢复演练并复测 API/Web；在授权的全新独立数据库完成 `pg_dump` + `pg_restore` 与原件/预览双哈希核验（不得覆盖现有库）；评估是否新增 preview_sha256 迁移，现阶段不擅自更改 Schema。后续真实 AI 图片调用/结构保真/实际计费/UNKNOWN 对账需明确费用、原图授权与预设额度后方可执行。**目前 P1 未完成，真实平台发布继续关闭。**
+
+## 2026-11-13：P0 图片任务并发/UNKNOWN 防重复已通过（切换下阶段）
+
+**已完成并验证：** 同制作草稿的图片任务事务串行、scope 检查和 `409 IMAGE_TASK_ALREADY_ACTIVE`，`007_agent_image_task_active_guard.sql` PostgreSQL 局部唯一索引，老数据重复时迁移 fail-closed；相同 Idempotency-Key 重放不受影响，终态后可追加版本。测试覆盖并发不同 Key、绕过 API 的重复写、跨租户不可见、RUNNING/UNKNOWN/WAITING_RETRY 拦截、SUCCEEDED 后重做、迁移对旧重复数据报错并事务回滚。**隔离后端 34/34、完整 Chromium E2E 11/11、独立 UI Fixture 1/1**，typecheck/build 均通过（见 VALIDATION）。本项 P0 在**内部预览和隔离测试范围**完成；不代表生产已部署。
+
+**下一主线 P1：** 设计并经过用户授权后执行真实图片模型的小额度、可追溯实拍图质量评估（商品结构核对、费用估算与供应商对账，明确防重复/隐私约束），另验证私有媒体原件+数据库一致备份/恢复、部署历史重复数据预检与回滚预案。真实平台发布和自动修改店铺仍不授权；OS-01 Medusa 单独维持 Proposed，不能直接并入本项目 API。
+
+## 2026-11-13：E2-01b 浏览器/UI 独立回归与恢复指针
+
+已补 UI 对 `UNKNOWN` 图片任务的创建禁用和明确待对账提示，避免用户通过按钮重复计费。新增无 Docker 的 `npm run test:ui`（独立 Vite + Chromium，Fixture API/图片）**1/1 通过**，覆盖主图/详情图/人工确认/刷新恢复/UNKNOWN。新增正式数据库浏览器图片用例与修正旧文案断言，仍需在正式 `npm run test:e2e` 中执行。编译 API 作为可选低内存 E2E 启动模式 `COMMERCE_E2E_COMPILED_API=1`，未通过容器环境验证，不应称解决 OOM。
+
+**下一执行指针：** 先稳定本机可用提交/虚拟内存与 Docker Desktop（不得擅改分页文件或杀其他应用），再重跑 `npm run local:setup`、`npm run test:e2e -- --workers=1`，检查新增真实后端浏览器图片用例。若默认 API 启动仍因 tsx 内存不足，可单独试编译 API 可选模式并记录对比。继续保留后端 32/32 的独立通过证据、UI Fixture 1/1 的独立通过证据，**两者不能合称完整 E2E**；通过后才考虑真实模型质量/成本/备份/多租户生产审查。OS-01 Medusa 选型仍 Proposed。
+
+**P0 权限/费用门禁遗留：** 现阶段 UNKNOWN 禁用只覆盖可见 UI；审查 `AgentTasks.create` 时发现新 Idempotency-Key 的直接 API 创建路径尚未检查同一租户、工作区、制作草稿和意图是否已有 QUEUED/RUNNING/WAITING_RETRY/UNKNOWN 任务。下一轮必须在事务内做并发安全去重/状态门禁并补跨租户及未知结果负例，**不能把 UI 入口禁用视为 API 级重复计费保护已完成**。
+
+## 2026-11-13：E2-01b 后端补验收 + 浏览器阻塞（优先级 P0）
+
+E2-01b 现存图片 Provider/Worker、私有生成媒体与人工确认功能已核查；加入保护：两次顺序编辑可能部分成功后出现 429/5xx，此时 UNKNOWN 保留预算、不自动重放；缺主图/详情图不标成功。新增3项负例，隔离后端 32/32、TypeScript 检查通过。ADR-017 Proposed，README/RUNBOOK/API/实现范围文档已同步。
+
+**下一步 P0：** 在不关闭他人软件、不擅改 Windows 分页文件、不删除缓存的前提下解决测试环境提交内存不足，确保 Docker 稳定；重新运行原样 `npm run test:e2e`，核对商品中心真实 UI 的主图/详情图切换、图片预览、确认、未配置 Provider/移动端状态。当前 Playwright Chromium 已安装，阻塞在测试 webServer Node/Go 内存分配，尚未执行页面断言。之后再评审真实模型质量、预算/账单对账、恢复/备份与生产商用合规。**不提前推进电商真实平台自动发布**，并行 OS-01 Medusa 仅隔离试验，不能替换现有数据域。
+
+
+## 2026-10-27：OS-01 变体/库存/RLS 与依赖许可证实验
+
+已给 Medusa 2.22.0 隔离实验增加 Stock Location、商品选项及 SKU 变体、库存位置/库存数量真实 CRUD，临时 PostgreSQL 级 RLS 跨组织/空间拒绝验证，适配器测试 3/3、typecheck 通过。实验数据库仅用于 POC，主业务库未改。定位初始化噪声来自 @medusajs/medusa/link-modules 缺失，而非关闭异常；完整 Link/数据权限集成仍未通过。license:audit 扫描 636 个锁定依赖节点，发现 3 个 Medusa 混合许可包需逐文件审查。下个 OS-01 门槛为官方原生 ProductVariant↔Inventory Link + 持久化 tenant/Membership bridge + 升级/回滚和法律审查；不能据此标正式底座已选定。产品开发仍保留 E2-01b 指针。
+
+## 2026-10-25：OS-01 候选扩展
+
+增加 Agentful、eCommerce-Skills、AI-Cross-Border-Ecommerce-Agent-Toolkit、alex-hahn/agentic-commerce、anlan-dev/cross-border-ai 与 ACP 协议的分层评估，见 OPEN_SOURCE_FEASIBILITY。运营 Skills 仅作流程参考并核许可证/素材；不直接复制原始 SOP PDF；GPL-3.0 项目不作为闭源核心代码底座。Medusa 2.22.0 独立 POC 的 typecheck 通过、边界测试 3/3 通过；隔离 PostgreSQL 中 Product/Inventory 模块迁移及 Product/Inventory item CRUD 通过。内存 scope adapter 的跨组织/工作区/撤权拒绝测试通过，但不代表数据库层隔离。模块关闭时出现 MODULE_NOT_FOUND 堆栈，生命周期异常仍需定位，POC 未完整验收。
+
+## 2026-10-23：OS-01 商用开源底座可行性（评估中）
+
+用户批准 Medusa / Vendure / 自研三路线对照并关心后续商用。已建立 [OPEN_SOURCE_FEASIBILITY](OPEN_SOURCE_FEASIBILITY.md) 与 [ADR-016](adr/ADR-016-OPEN-SOURCE-COMMERCE-KERNEL.md)（Proposed）；只允许 Medusa MIT Product+Inventory 隔离 POC，不迁移已有 API/数据库，必须验证租户/撤权/审批兼容及许可证。Docker Engine 当前未就绪，尚无可运行 POC 的数据库测试；**E2-01b 原开发指针不变**。
+
 ## 2026-10-03：E2-01a 商品视觉字段生成已验收
 
 E2-01a 按 ADR-015 复用 AgentTask/Artifact 运行时，新增真实 OpenAI 视觉字段 Provider 与后台 Worker：固定 catalog task 版本后读取私有原图，生成带 evidence/unknowns/source_refs 的 FIELD_DRAFT；UI 仅在模型配置可用且草稿已保存、至少有一张原图时允许启动，结果先展示为待确认建议，只有用户点击“应用到草稿”才填入标题/分类/说明，价格与 SKU 不被模型覆盖。未配置 OPENAI_API_KEY/AI_MODEL 时 Worker 不领取任务，页面明确显示不可用。

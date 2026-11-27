@@ -1,5 +1,15 @@
 # ADR-014 — AI 任务运行时、成果版本与 UNKNOWN 恢复
 
+## 2026-11-13 P1：只读账本快照的授权边界
+
+新增内部 `inspectScopedImageTasks` 将实际 PostgreSQL 取数限制为已由调用方授权的 organization_id、workspace_id，在 REPEATABLE READ READ ONLY 事务内按最多500个图片任务取任务/attempt，对 Provider request key、操作引用仅返回是否存在；对不完整范围、超限拒绝，异常时回滚并释放连接。该层只有离线模拟数据库测试，没有新的外部 HTTP/MCP API，也未授予运维人员跨租户权限。当前预检不得用于自动核销账款、解除 UNKNOWN、重试供应商请求或断言商业开票金额。
+
+
+## 2026-11-13 P1 补充：UNKNOWN 内部费用预检（未授权自动结案）
+
+为避免内部预算估算误报为真实供应商开票，新增纯函数 `scripts/image-reconciliation-preflight.ts`。它在**调用方已完成组织/工作区权限校验且得到一致快照**的前提下，只读核对内部任务预算、spent/reserved、attempt 成本与序号、UNKNOWN 的末次 attempt/Provider/Model/request key 是否有记录；输出不含执行密钥的异常摘要。返回的 `supplier_invoice_verified=false` 和 `auto_retry_permitted=false` 是刻意的安全门禁：内部账本不能自动证明供应商已/未收费；即便无内部异常，UNKNOWN 仍必须人工核实并走受控恢复。当前仅独立离线4项测试通过，未接入数据库运维 API/对账写入或真实供应商凭据，原 ADR-014 运行时语义不变。
+
+
 日期：2026-10-03。状态：Accepted for internal preview，依据 E1-01b 持续实施授权；不代表真实模型或生产 Worker 已验收。
 
 ## 决定

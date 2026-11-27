@@ -1,0 +1,26 @@
+{
+  "name": "ai-commerce-os-medusa-kernel-poc",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Isolated non-production Medusa Product and Inventory module evaluation",
+  "scripts": {
+    "poc": "node run-poc.mjs",
+    "test:boundary": "tsx --test src/boundary.test.ts",
+    "license:audit": "node scripts/audit-licenses.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@medusajs/framework": "2.22.0",
+    "@medusajs/inventory": "2.22.0",
+    "@medusajs/product": "2.22.0",
+    "@medusajs/stock-location": "2.22.0",
+    "pg": "8.16.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.9.1",
+    "@types/pg": "8.15.5",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3"
+  }
+}

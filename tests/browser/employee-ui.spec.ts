@@ -33,12 +33,12 @@ test("AI workspace previews local material without executing and exposes six cen
   await expect(page.getByAltText("sample.png")).toBeVisible();
   await page.getByRole("tab", { name: "商品主图", exact: true }).click();
   await expect(page.getByRole("region", { name: "图片预览" })).toContainText(
-    "暂未生成图片",
+    "图片生成模型尚未配置。",
   );
   await expect(page.getByAltText("sample.png")).toHaveCount(0);
   await page.getByRole("tab", { name: "详情图片", exact: true }).click();
   await expect(page.getByRole("region", { name: "图片预览" })).toContainText(
-    "暂未生成图片",
+    "图片生成模型尚未配置。",
   );
   await page.getByRole("tab", { name: "原始图片", exact: true }).click();
   await page.screenshot({

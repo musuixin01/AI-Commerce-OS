@@ -52,10 +52,13 @@ async function main() {
     ),
   );
   let created = false;
-  async function run(args: string[]) {
+  async function run(
+    args: string[],
+    envOverrides: Record<string, string> = {},
+  ) {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, args, {
-        env,
+        env: { ...env, ...envOverrides },
         stdio: "inherit",
         shell: false,
       });
@@ -68,6 +71,28 @@ async function main() {
     });
   }
   try {
+    // Optional lower-memory API runner: compile the same source before launching
+    // browser fixtures so Playwright does not need a tsx transpiler process.
+    // Keep this strictly opt-in; never test a stale compiled API build.
+    if (mode === "e2e" && process.env.COMMERCE_E2E_COMPILED_API === "1")
+      await run([
+        "node_modules/typescript/bin/tsc",
+        "-p",
+        "services/api/tsconfig.json",
+      ]);
+    // Never preview stale assets: build the current Web source in the same
+    // reused dist directory before Playwright launches its preview server.
+    if (mode === "e2e" && process.env.COMMERCE_E2E_BUILT_WEB === "1")
+      await run(
+        [
+          "node_modules/vite/bin/vite.js",
+          "build",
+          "--config",
+          "apps/web/vite.config.ts",
+          "apps/web",
+        ],
+        { NODE_ENV: "production" },
+      );
     await admin.query('CREATE DATABASE "' + name + '"');
     created = true;
     console.log("Isolated database created: " + name);

@@ -80,6 +80,14 @@ export class CatalogImageWorker {
         fields: lease.input.fields || {},
         images: originals,
       });
+      // Do not report a successful image task with missing/duplicate roles.
+      // The external calls may already have been billed, so errors here must
+      // remain UNKNOWN until an operator reconciles the actual outcome.
+      if (
+        result.images.length !== 2 ||
+        result.images.filter((image) => image.role === "MAIN_IMAGE").length !== 1 ||
+        result.images.filter((image) => image.role === "DETAIL_IMAGE").length !== 1
+      ) throw new Error("IMAGE_OUTPUT_INCOMPLETE");
       const media = [] as any[];
       for (const image of result.images) {
         media.push(
@@ -144,14 +152,21 @@ export class CatalogImageWorker {
         };
       }
       const status = Number(error?.status);
-      if (Number.isFinite(status) || error instanceof ZodError) {
-        const retryable = status === 429 || status >= 500;
+      // This provider performs two sequential external image edits. A 429/5xx
+      // on the second request can follow a successful (billable) first edit.
+      // A blind retry would repeat that first operation, and the OpenAI image
+      // endpoint is not given a proven idempotency key. Hold budget in UNKNOWN
+      // rather than automatically replay either edit.
+      if (
+        (Number.isFinite(status) && status >= 400 && status < 500 && status !== 429) ||
+        error instanceof ZodError
+      ) {
         return {
           status: "failed" as const,
           task: await this.runtime.failAttempt(lease.task_id, lease.lease_token, {
             error_code: `IMAGE_PROVIDER_${Number.isFinite(status) ? status : "INVALID"}`,
-            retryable,
-            retry_delay_seconds: retryable ? 15 : 0,
+            retryable: false,
+            retry_delay_seconds: 0,
             cost_amount_micros: reserve,
             provider: this.provider.provider,
             model: this.provider.model,

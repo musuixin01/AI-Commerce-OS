@@ -1,5 +1,11 @@
 # API_DESIGN — 外部契约与事件
 
+## E2-01b 补充：图片任务创建并发幂等与状态冲突（迁移007）
+
+`POST /catalog-tasks/{id}/agent-tasks` 的 intent=`CATALOG_IMAGE_GENERATION` 除现有租户 Membership、Idempotency-Key 与 If-Match 校验外，增加同一 organization_id、workspace_id、catalog_task_id 的**活跃任务唯一性**：QUEUED/RUNNING/WAITING_RETRY/WAITING_CONFIRMATION/UNKNOWN 中已存在任何任务，另一个不同 Key 创建请求返回 HTTP 409、`code=IMAGE_TASK_ALREADY_ACTIVE`，不写新任务、预算或审计。
+
+相同 Key+同摘要继续返回已存创建结果（原 201），不同请求正文的同 Key 仍返回 `IDEMPOTENCY_CONFLICT`。终态 SUCCEEDED/FAILED/PARTIAL/CANCELLED 不阻断后续新的图片任务和追加媒体版本。应用事务锁+007局部唯一索引双层防护；服务端仍不允许客户端选择组织/工作区，跨租户资源继续 404。007 部署前应执行历史重复活跃任务只读检查；如有重复，迁移整体拒绝执行、需人工对账而不是自动删改。
+
 状态：开发设计基线。Backend REST /api/v1，OpenAPI 作为可执行契约；原型实现前先将本文件的资源、schema、错误和授权条件写成机器可读 OpenAPI。MCP 仅作为受限适配层调用同一领域 API。
 
 ## 通用规则
@@ -54,10 +60,16 @@ fields 允许不完整输入：title/category/seller_sku/description/source_refs
 | POST /catalog-tasks/{id}/agent-tasks | AgentTaskCreate + Idempotency-Key + If-Match | 201，QUEUED 任务；创建本身不调用模型 |
 | GET /agent-tasks/{id} | 当前成员工作区 | 状态、预算/实际费用、attempt 历史与不可变 Artifact |
 
-AgentTaskCreate 当前限定 intent=CATALOG_GENERATION，预算使用 currency + max_amount_micros（1/1,000,000 货币单位整数），max_attempts 1–5。If-Match 固定对应 catalog_task_versions；任务随后不跟随人工草稿变化。Worker lease、request_key、费用预留、已知失败重试、UNKNOWN 与 reconciliation 是服务端内部执行契约，不暴露为浏览器/MCP 写接口。UNKNOWN 必须对账后才能继续，禁止因租约过期直接重放。
+AgentTaskCreate 支持 intent=CATALOG_GENERATION 与 CATALOG_IMAGE_GENERATION；预算使用 currency + max_amount_micros（1/1,000,000 货币单位整数），max_attempts 1–5。If-Match 固定对应 catalog_task_versions；任务随后不跟随人工草稿变化。Worker lease、request_key、费用预留、已知失败重试、UNKNOWN 与 reconciliation 是服务端内部执行契约，不暴露为浏览器/MCP 写接口。UNKNOWN 必须对账后才能继续，禁止因租约过期直接重放。
 
 ## 已实现增量：商品视觉字段生成（ADR-015）
 
-`GET /capabilities` 增加 `catalog_generation.field_draft`、`image_generation` 与 `cost_basis`。field_draft 只有 API 进程同时配置 OPENAI_API_KEY/AI_MODEL 时返回 available；否则明确返回 needs_model_configuration。image_generation 当前仅反映 AI_IMAGE_MODEL 配置意向，不代表 E2-01b 已交付。
+`GET /capabilities` 增加 `catalog_generation.field_draft`、`image_generation` 与 `cost_basis`。field_draft 只有 API 进程同时配置 OPENAI_API_KEY/AI_MODEL 时返回 available；否则明确返回 needs_model_configuration。image_generation 在 OPENAI_API_KEY 与 AI_IMAGE_MODEL 同时配置时标为 available，对应已有的图片生成 Worker；否则为 not_connected。此标识只表示 API 配置存在，不代表该模型能成功生成、提供商账户有额度或已验收图像真实性。
 
 E2-01a 不新增浏览器 Worker 控制接口：浏览器仍通过 `POST /catalog-tasks/{id}/agent-tasks` 创建固定版本任务，通过 `GET /agent-tasks/{id}` 观察状态和 Artifact。后台 Worker 读取版本快照引用的私有原图，完成后追加 FIELD_DRAFT/PROVIDER_RECEIPT；字段结果不会自动 PATCH catalog task，必须由用户在 UI 明确应用并再次保存。费用 `spent_amount_micros` 在此内部预览使用配置的 reserve 估计，不能解释为供应商最终账单。
+
+## 已实现增量：E2-01b 图片媒体版本及确认（ADR-017）
+
+`POST /catalog-tasks/{id}/agent-tasks` 以 CATALOG_IMAGE_GENERATION 创建固定输入版本任务；`GET /agent-tasks/{id}` 返回 IMAGE/DETAIL_IMAGE Artifact 的媒体 ID、角色、版本、预览地址和人工确认状态。生成原始媒体与预览存储在受保护目录，公共 API 不返回 base64。只有已形成 Artifact 的生成媒体才允许 `GET /generated-media/{id}/preview`（会话 + 当前组织/工作区鉴权），其他组织返回 404。ops/owner 可携带 Idempotency-Key 和 If-Match 对 `POST /generated-media/{id}/confirm` 明确确认并产生审计。
+
+Provider 在一次任务中顺序执行主图与详情图两次外部编辑。对第二次调用可能已产生部分计费的 429/5xx 等不确定结果，Worker 进入 UNKNOWN 保留 reserve，不自动重试；内部估算费用不代表实际供应商账单。E2-01b 未启用真实电商平台发布。
